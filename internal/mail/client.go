@@ -96,6 +96,14 @@ func RunScriptResilient(script string, onRestart func()) (string, error) {
 	return runScriptTimeout(script, attemptTimeout)
 }
 
+// QuoteAppleScript returns s as an AppleScript string literal, quotes included.
+// Templates use it as {{q .Field}} so values can't end the literal early.
+func QuoteAppleScript(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	return `"` + s + `"`
+}
+
 // RenderScript renders a text/template with data and runs it via osascript.
 func RenderScript(scriptTmpl string, data interface{}) (string, error) {
 	return RenderScriptResilient(scriptTmpl, data, nil)
@@ -104,7 +112,7 @@ func RenderScript(scriptTmpl string, data interface{}) (string, error) {
 // RenderScriptResilient renders and runs a script with hang detection and
 // automatic Mail.app restart on timeout. The onRestart callback is optional.
 func RenderScriptResilient(scriptTmpl string, data interface{}, onRestart func()) (string, error) {
-	tmpl, err := template.New("script").Parse(scriptTmpl)
+	tmpl, err := template.New("script").Funcs(template.FuncMap{"q": QuoteAppleScript}).Parse(scriptTmpl)
 	if err != nil {
 		return "", fmt.Errorf("template parse: %w", err)
 	}

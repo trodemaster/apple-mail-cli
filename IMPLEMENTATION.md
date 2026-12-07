@@ -2,6 +2,31 @@
 
 State as of 2026-05-06. Intended for agents updating or extending this repo.
 
+## v2.0.0 (2026-12-06): JXA layer
+
+amail's Mail operations now run as JXA (`osascript -l JavaScript`) scripts in
+`internal/mail/js/`, embedded with go:embed. `internal/mail/jxa.go` prepends
+`lib.js` (shared helpers) and appends a run handler; parameters travel as one
+JSON argv, never spliced into script text. Scripts stream partial rows to
+stderr (`amail-row:` lines) so a run killed at its deadline keeps results.
+
+- `js/rules.js`: rule list/show/create/delete/enable/rename/set-match/
+  set-actions/add-condition/remove-condition. remove-condition rebuilds the
+  rule because deleting a rule condition via scripting crashes Mail 16.
+  Mutations are refused while Mail is still loading rules after launch.
+- `js/rules_eval.js`: evaluates rules in amail for `rules apply --rule` and
+  `--dry-run`, then performs actions per message by id.
+- `js/messages.js`: accounts, mailboxes, list (bulk vs byId by cost), show,
+  bounded search, global batch mutations, attachments, mark-read, sync,
+  health.
+- Remaining AppleScript templates (`scripts/`): send, draft and the legacy
+  "Mail runs all rules" batches. Values are quoted with the `q` template func.
+- `internal/mail/html.go`, `body.go`, `internal/cache/` are ported from
+  mail-app-cli (MIT, see NOTICE).
+
+Message ids are Mail's numeric ids (global; change on move). The sections
+below describe v1 and are partly out of date.
+
 ## Purpose
 
 Two standalone CLI binaries (`amail`, `aical`) that automate Apple Mail.app and Calendar.app on macOS Apple Silicon via Apple Events. No credentials, no network access, no API keys — they talk to the apps the user already has running. Packaged as a Claude Code plugin marketplace so Claude agents can invoke them as skills.

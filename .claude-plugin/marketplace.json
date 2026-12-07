@@ -11,7 +11,7 @@
     {
       "name": "apple-mail",
       "source": "./plugins/apple-mail",
-      "description": "Read and manage Apple Mail.app — list accounts, browse mailboxes, list/read/search messages, send email, and manage filter rules.",
+      "description": "Read and manage Apple Mail.app — list, read and search messages, triage, save attachments, draft email, and create, edit and apply filter rules.",
       "keywords": ["email", "apple-mail", "macos", "apple-silicon"],
       "category": "productivity"
     },

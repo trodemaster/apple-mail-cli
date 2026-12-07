@@ -3,60 +3,83 @@ package cmd
 import (
 	"fmt"
 
+	"github.com/spf13/cobra"
 	"github.com/trodemaster/apple-mail-cli/internal/mail"
 	"github.com/trodemaster/apple-mail-cli/internal/output"
-	"github.com/spf13/cobra"
 )
 
-var (
-	sendTo          []string
-	sendCC          []string
-	sendBCC         []string
-	sendSubject     string
-	sendBody        string
-	sendAttachments []string
-)
+func addComposeFlags(c *cobra.Command) {
+	c.Flags().StringArray("to", nil, "recipient address (repeatable)")
+	c.Flags().StringArray("cc", nil, "CC address (repeatable)")
+	c.Flags().StringArray("bcc", nil, "BCC address (repeatable)")
+	c.Flags().String("from", "", "sender address (one of your account's addresses; default: Mail's choice)")
+	c.Flags().String("subject", "", "subject")
+	c.Flags().String("body", "", "plain-text body")
+	c.Flags().StringArray("attachment", nil, "file to attach (repeatable)")
+}
+
+func readComposeFlags(c *cobra.Command) mail.SendParams {
+	f := c.Flags()
+	var p mail.SendParams
+	p.To, _ = f.GetStringArray("to")
+	p.CC, _ = f.GetStringArray("cc")
+	p.BCC, _ = f.GetStringArray("bcc")
+	p.From, _ = f.GetString("from")
+	p.Subject, _ = f.GetString("subject")
+	p.Body, _ = f.GetString("body")
+	p.Attachments, _ = f.GetStringArray("attachment")
+	for i, a := range p.Attachments {
+		p.Attachments[i] = expandHome(a)
+	}
+	return p
+}
+
+var draftCmd = &cobra.Command{
+	Use:   "draft",
+	Short: "Open a filled-in compose window in Mail without sending",
+	Long: `Open a new compose window in Mail with recipients, subject, body and
+attachments filled in. Nothing is sent: the user reviews the message and
+presses Send in Mail. All fields are optional.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		p := readComposeFlags(cmd)
+		if err := mail.Draft(p); err != nil {
+			return fail(cmd, "draft", "executionFailed", err)
+		}
+		if isJSON(cmd) {
+			output.PrintJSON("draft", map[string]any{"drafted": true, "sent": false, "subject": p.Subject, "to": p.To}, prettyFlag)
+			return nil
+		}
+		fmt.Println("Draft opened in Mail. Review it there and press Send yourself.")
+		return nil
+	},
+}
 
 var sendCmd = &cobra.Command{
 	Use:   "send",
-	Short: "Compose and send an email via Mail.app",
+	Short: "Compose and immediately send an email (prefer draft)",
+	Long: `Compose and immediately send an email through Mail.
+
+Sending can't be undone. Prefer "amail draft", which opens the message for
+review instead. Agents must never run send; they use draft.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if len(sendTo) == 0 {
-			return fmt.Errorf("--to is required")
+		p := readComposeFlags(cmd)
+		if p.Subject == "" {
+			return fail(cmd, "send", "invalidArgs", fmt.Errorf("--subject is required"))
 		}
-		if sendSubject == "" {
-			return fmt.Errorf("--subject is required")
+		if err := mail.Send(p); err != nil {
+			return fail(cmd, "send", "executionFailed", err)
 		}
-
-		err := mail.Send(mail.SendParams{
-			To:          sendTo,
-			CC:          sendCC,
-			BCC:         sendBCC,
-			Subject:     sendSubject,
-			Body:        sendBody,
-			Attachments: sendAttachments,
-		})
-		if err != nil {
-			output.PrintError("send", "executionFailed", err.Error(), prettyFlag)
-			return nil
-		}
-
 		if isJSON(cmd) {
 			output.PrintJSON("send", map[string]bool{"sent": true}, prettyFlag)
 			return nil
 		}
-
 		fmt.Println("Message sent.")
 		return nil
 	},
 }
 
 func init() {
-	sendCmd.Flags().StringArrayVar(&sendTo, "to", nil, "recipient address (repeatable)")
-	sendCmd.Flags().StringArrayVar(&sendCC, "cc", nil, "CC address (repeatable)")
-	sendCmd.Flags().StringArrayVar(&sendBCC, "bcc", nil, "BCC address (repeatable)")
-	sendCmd.Flags().StringVar(&sendSubject, "subject", "", "email subject (required)")
-	sendCmd.Flags().StringVar(&sendBody, "body", "", "email body")
-	sendCmd.Flags().StringArrayVar(&sendAttachments, "attachment", nil, "file path to attach (repeatable)")
-	rootCmd.AddCommand(sendCmd)
+	addComposeFlags(draftCmd)
+	addComposeFlags(sendCmd)
+	rootCmd.AddCommand(draftCmd, sendCmd)
 }

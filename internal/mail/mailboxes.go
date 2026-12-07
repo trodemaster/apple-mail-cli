@@ -1,33 +1,23 @@
 package mail
 
 import (
-	_ "embed"
-	"encoding/json"
 	"fmt"
+	"time"
 )
-
-//go:embed scripts/mailboxes_list.applescript
-var mailboxesListScript string
 
 type Mailbox struct {
 	Name        string `json:"name"`
 	Account     string `json:"account"`
 	UnreadCount int    `json:"unreadCount"`
-	TotalCount  int    `json:"totalCount"`
+	TotalCount  *int   `json:"totalCount,omitempty"`
 }
 
-type mailboxesListParams struct {
-	AccountName string
-}
-
-func ListMailboxes(accountName string) ([]Mailbox, error) {
-	out, err := RenderScript(mailboxesListScript, mailboxesListParams{AccountName: accountName})
-	if err != nil {
-		return nil, fmt.Errorf("list mailboxes: %w", err)
+// ListMailboxes lists mailboxes with unread counts (one bulk read per
+// account). withCounts adds total counts, which costs one call per mailbox.
+func ListMailboxes(accountName string, withCounts bool) ([]Mailbox, error) {
+	var out []Mailbox
+	if err := msgOp(map[string]any{"op": "mailboxes", "account": accountName, "counts": withCounts}, 2*time.Minute, &out); err != nil {
+		return nil, fmt.Errorf("list mailboxes: %w", hangHint(err))
 	}
-	var mailboxes []Mailbox
-	if err := json.Unmarshal([]byte(out), &mailboxes); err != nil {
-		return nil, fmt.Errorf("parse mailboxes: %w (raw: %s)", err, out)
-	}
-	return mailboxes, nil
+	return out, nil
 }

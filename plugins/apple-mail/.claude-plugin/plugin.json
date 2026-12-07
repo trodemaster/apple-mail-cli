@@ -1,6 +1,6 @@
 {
   "name": "apple-mail",
-  "description": "Read and manage Apple Mail.app on macOS. List accounts, browse mailboxes, list/read/search messages, send email, and manage filter rules via the bundled amail CLI. No credentials, no IMAP, no API keys.",
+  "description": "Read and manage Apple Mail.app on macOS: list, read and search messages, triage, save attachments, draft email, and create, edit and apply filter rules via the bundled amail CLI. No credentials, no IMAP, no API keys.",
   "author": {
     "name": "trodemaster"
   },

@@ -1,10 +1,10 @@
 # apple-mail-cli
 
-A Claude Code plugin marketplace with two read-only macOS automation tools. Both target macOS 13+ Apple Silicon (arm64) only and communicate with Apple apps via Apple Events — no credentials, no network access, no API keys.
+A Claude Code plugin marketplace with two macOS automation tools. Both target macOS 13+ Apple Silicon (arm64) only and communicate with Apple apps via Apple Events — no credentials, no network access, no API keys.
 
 | Plugin | Binary | What it does |
 |--------|--------|--------------|
-| `apple-mail` | `amail` | Read and manage Mail.app — accounts, mailboxes, messages, rules, send |
+| `apple-mail` | `amail` | Read and manage Mail.app — messages, search, triage, attachments, drafts, rules |
 | `ical` | `aical` | Read Calendar.app — calendars and events with date-range filtering |
 
 **Platform:** macOS 13+ · Apple Silicon (arm64) only
@@ -23,97 +23,138 @@ Each plugin ships a pre-built, ad-hoc-signed arm64 binary in its `bin/` director
 
 ## Build from source
 
-Requires Go 1.21+ and macOS Apple Silicon.
+Requires Go 1.26+ and macOS.
 
 ```sh
 make              # build, sign (ad-hoc), and install both binaries to $GOBIN
 make skill        # cross-compile both arm64 plugin binaries and sign them
 make skill-mail   # apple-mail plugin only
 make skill-ical   # ical plugin only
+make test         # unit tests (JXA tests run osascript but never contact Mail)
 ```
 
 ## amail commands
 
-### Accounts
+`amail --version` prints the version; `amail schema` prints every command and
+flag as JSON. Message ids are Mail's numeric ids: global across accounts, so
+commands that act on messages need only ids. **A moved, archived or deleted
+message gets a new id.** The RFC Message-ID is the `messageId` field.
+
+### Health, accounts, mailboxes
 
 ```sh
-amail accounts
+amail doctor                          # is Mail running and answering Apple Events?
+amail accounts                        # cached 24 h (--force-refresh, --no-cache)
+amail mailboxes [--account A] [--counts]
+amail mailboxes mark-read (--mailbox M | --trash | --junk | --archive | --all) [--unread] [--dry-run]
+amail sync [--account A]              # check for new mail
 ```
-
-Lists all configured email accounts with name, addresses, and type.
-
-### Mailboxes
-
-```sh
-amail mailboxes [--account "Account Name"]
-```
-
-Lists all mailboxes with unread and total message counts. Filter to one account with `--account`.
 
 ### Messages
 
 ```sh
-# List messages in a mailbox
-amail messages list --account "iCloud" --mailbox "INBOX" [--limit 25] [--unread] [--summary]
+amail messages list --mailbox INBOX [--limit 25] [--offset N] [--unread] [--flagged] \
+  [--since 7d|YYYY-MM-DD] [--before DATE] [--summary]
+amail messages show ID [--no-body] [--mail-text]
+amail messages open ID
+amail messages search [--from X] [--subject X] [--query X [--body]] [--mailbox M ...] \
+  [--since D] [--before D] [--unread] [--limit 25] [--max-scan 20000] [--body-limit 200] [--timeout 60s]
 
-# Read a full message by ID
-amail messages read <message-id>
+amail messages mark ID... [--unread]          # all mutations take many ids, - for stdin,
+amail messages flag ID... [--color C | --clear]   # and --dry-run; output has a
+amail messages move ID... --to MAILBOX        # per-message status
+amail messages archive ID...
+amail messages delete ID...                   # to Trash; skips messages already there
 
-# Search across mailboxes
-amail messages search [--from "addr"] [--subject "text"] [--query "text"] \
-  [--account "Name"] [--mailbox "Name"] [--limit 25] [--summary]
+amail attachments list ID
+amail attachments save ID [NAME|INDEX...] -o PATH
 ```
 
-- `--summary` fetches message bodies and shows a 2-line plain-text preview (HTML stripped, word-wrapped in Go)
-- `--from` and `--subject` use Mail.app's indexed search — fast even on mailboxes with thousands of messages
-- `--query` searches subject, sender, and body — slower; use `--mailbox` to scope it
-- Without `--mailbox`, search automatically skips Trash, Junk, Sent, Drafts, and All Mail
+- `list` bulk-reads small mailboxes and reads large ones page by page by id
+  (a page of 25 from a 45k-message INBOX takes ~6 s). Lists are cached for
+  5 minutes; amail's own changes clear the cache.
+- `show` renders the HTML part to text locally (no remote content is
+  fetched), falling back to Mail's text.
+- `search` is always bounded: a time budget, the newest N messages per
+  mailbox, a result limit, and a body-read limit. When any bound cuts it
+  short, the JSON has `"truncated": true` and `truncatedReasons`. Body search
+  (`--query --body`) needs `--mailbox` (or `--all-mailboxes`).
 
-### Send
+### Statistics
 
 ```sh
-amail send --to "addr@example.com" --subject "Subject" --body "Body text" \
-  [--to "addr2@example.com"] \
-  [--cc "addr@example.com"] \
-  [--bcc "addr@example.com"] \
-  [--attachment "/absolute/path/to/file"]
+amail stats senders [--mailbox M ...] [--by domain|base|address] [--sort count|unread|stale] \
+  [--top 50] [--since D] [--before D]
 ```
 
-`--to`, `--cc`, `--bcc`, and `--attachment` are all repeatable.
+Groups messages by sender with counts, unread, flagged and replied-to counts,
+date range, mailboxes, and the rules that would file them. Read-only; a
+45k-message mailbox takes ~3 s.
+
+`messages search --ids-only --limit 0 --max-scan 0 --not-flagged --not-replied`
+selects a whole mailbox's matches from bulk columns (seconds), for piping
+into `amail messages delete -` after a `--dry-run`.
+
+### Draft and send
+
+```sh
+amail draft --to a@example.com --subject "Hi" --body "..." [--cc] [--bcc] [--from] [--attachment PATH]
+amail send  --to a@example.com --subject "Hi" --body "..."   # sends immediately
+```
+
+`draft` opens a filled-in compose window and sends nothing. The Claude skill
+only ever uses `draft`.
 
 ### Rules
 
 ```sh
-# List all filter rules with conditions and actions
-amail rules list
-
-# Add a condition to an existing rule
-amail rules add-condition --rule "services" --expression "example.com" \
-  [--type from] [--qualifier ends-with]
-
-# Create a new rule that moves matching messages to a mailbox
-amail rules create --name "services2" --move "Services" --expression "example.com" \
-  [--account "Account Name"] [--type from] [--qualifier ends-with]
-
-# Apply a single rule to a mailbox using fast indexed queries (recommended)
-amail rules apply --rule "services" [--mailbox INBOX] [--account "Account Name"]
-
-# Apply all enabled rules (batched; slower on large mailboxes)
-amail rules apply [--mailbox INBOX] [--batch-size 500]
+amail rules list | show NAME
+amail rules audit [--usage] [--source INBOX]      # read-only: conflicts, overlaps, unused conditions
+amail rules create --name N --expression example.com [--type from] [--qualifier ends-with] \
+  [--condition type:qualifier:expression ...] [--all] [--disabled] ACTIONS
+amail rules set-actions NAME ACTIONS
+amail rules add-condition --rule NAME --expression X [--type T] [--qualifier Q] [--overflow]
+amail rules remove-condition NAME (--index N | --type T --qualifier Q --expression X)
+amail rules enable|disable NAME
+amail rules rename OLD NEW
+amail rules set-match NAME --all|--any
+amail rules delete NAME
+amail rules apply [--rule NAME] [--mailbox INBOX] [--dry-run] [--max-scan N] [--timeout 2m]
 ```
 
-Condition types: `from` `to` `cc` `subject` `any-recipient` `body` `account`
-Qualifiers: `contains` `not-contains` `begins-with` `ends-with` `equals`
+ACTIONS: `--move M`/`--no-move`, `--copy M`/`--no-copy`, `--mark-read[=false]`,
+`--flag COLOUR|none`, `--delete[=false]`, `--color COLOUR|none [--color-text]`,
+`--stop[=false]`. amail never sets forward, redirect, reply or script actions.
 
-**Rule scale:** Mail.app's GUI degrades beyond ~80 conditions per rule. When a rule is full, create a numbered sibling (`services2`, `services3`, etc.).
+Condition types: `from` `to` `cc` `to-or-cc` `subject` `any-recipient`
+`header` `every` `junk` `body` `account`. Qualifiers: `contains`
+`not-contains` `begins-with` `ends-with` `equals`.
 
-### Schema
+- Rules keep at most 80 conditions; `add-condition --overflow` adds to, or
+  creates, the numbered sibling (`services2`, ...). Duplicates are skipped.
+- `remove-condition` rebuilds the rule, because deleting a rule condition
+  through scripting crashes Mail 16. The rebuilt rule moves to the end of the
+  rule list.
+- Rule edits are refused for about two minutes after Mail starts; Mail
+  overwrites edits made while it is still loading its rules.
+- `apply --rule NAME` evaluates the rule in amail (sender, subject and junk
+  status in bulk; to/cc per message) and performs its actions on matches;
+  `--dry-run` only lists them. Without `--rule` or `--dry-run`, Mail runs all
+  enabled rules itself in batches (slow).
 
-```sh
-amail schema
-```
+### Performance notes
 
-Emits the full JSON spec of every command, subcommand, flag, type, and default. Useful for agents and scripting.
+Measured on a large (200k+ message) iCloud account (see also mail-app-cli's
+PERFORMANCE.md):
+
+| Operation | Cost |
+|---|---|
+| One property of one message | ~10 ms |
+| One property of every message in a mailbox (bulk) | ~75 µs per message |
+| `byId()` lookup | effectively free |
+| AppleScript range (`messages 1 thru N`) | ~0.1 s per message: never used |
+| Deleting a rule condition via scripting | crashes Mail 16: never used |
+| `content()` of a message whose body isn't downloaded | can block all of Mail's scripting |
 
 ## aical commands
 
@@ -171,6 +212,12 @@ amail rules list --format json | jq '.data[] | select(.actions.moveToMailbox == 
 Both binaries shell out to `osascript` and communicate with macOS apps via Apple Events. No network connections, no credential storage — they read the same data the apps show you.
 
 Each binary is ad-hoc codesigned with the `com.apple.security.automation.apple-events` entitlement so macOS grants automation access without a Developer ID.
+
+## Credits
+
+Parts of amail are ported from [mail-app-cli](https://github.com/intelligrit/mail-app-cli)
+by Robert Melton (MIT License): the HTML-to-text renderer, MIME body selection,
+the file cache, and its JXA performance techniques. See [NOTICE](NOTICE).
 
 ## Repository structure
 

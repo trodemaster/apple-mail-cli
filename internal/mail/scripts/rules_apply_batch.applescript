@@ -1,10 +1,11 @@
 tell application "Mail"
-	set targetMailbox to mailbox "{{.MailboxName}}" of account "{{.AccountName}}"
+	set targetMailbox to mailbox {{q .MailboxName}} of account {{q .AccountName}}
 	set beforeCount to count of messages of targetMailbox
-	if beforeCount is 0 then return "0"
-	set endIdx to {{.BatchSize}}
+	set startIdx to {{.Start}}
+	if startIdx > beforeCount then return "0"
+	set endIdx to startIdx + {{.BatchSize}} - 1
 	if endIdx > beforeCount then set endIdx to beforeCount
-	set batch to messages 1 through endIdx of targetMailbox
+	set batch to messages startIdx through endIdx of targetMailbox
 	perform mail action with messages batch
 	set afterCount to count of messages of targetMailbox
 	return (beforeCount - afterCount) as string

@@ -5,7 +5,7 @@ ENTITLE     := entitlements.plist
 PLUGIN_MAIL := plugins/apple-mail/bin
 PLUGIN_ICAL := plugins/ical/bin
 
-.PHONY: all build sign install skill skill-mail skill-ical clean fmt vet
+.PHONY: all build sign install skill skill-mail skill-ical clean fmt vet test
 
 ## all: build, sign, and install both binaries to GOPATH/bin (default)
 all: build sign install
@@ -67,3 +67,7 @@ fmt:
 ## vet: run go vet
 vet:
 	go vet ./...
+
+## test: run unit tests (JXA tests use osascript but never contact Mail)
+test:
+	go test ./...
