@@ -18,7 +18,8 @@ with the sandbox disabled.
 
 ## Hard rules
 
-- **Never send email.** Do not run `amail send`. Use `amail draft`, which
+- **Never send email.** Do not run `amail send` (it also refuses to run
+  without `--confirm-send`; never add that flag). Use `amail draft`, which
   opens a filled-in compose window; the user presses Send.
 - **Never change real messages without the user's explicit yes** for that
   change: `mark`, `flag`, `move`, `archive`, `delete`, `mailboxes mark-read`

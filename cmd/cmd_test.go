@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	"os"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 )
@@ -50,5 +53,21 @@ func TestSafeFileName(t *testing.T) {
 func TestTruncateRunes(t *testing.T) {
 	if got := truncate("héllo wörld", 6); got != "héllo…" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// send must refuse without --confirm-send before contacting Mail. The
+// refusal exits the process, so the check runs in a child test process.
+func TestSendRequiresConfirm(t *testing.T) {
+	if os.Getenv("AMAIL_TEST_SEND") == "1" {
+		rootCmd.SetArgs([]string{"send", "--to", "a@example.com", "--subject", "x", "--format", "json"})
+		_ = rootCmd.Execute()
+		os.Exit(0) // reaching here means send did not refuse
+	}
+	c := exec.Command(os.Args[0], "-test.run=^TestSendRequiresConfirm$")
+	c.Env = append(os.Environ(), "AMAIL_TEST_SEND=1")
+	out, err := c.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "--confirm-send") {
+		t.Fatalf("send was not refused: err=%v out=%s", err, out)
 	}
 }

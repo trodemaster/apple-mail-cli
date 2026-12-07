@@ -59,9 +59,13 @@ var sendCmd = &cobra.Command{
 	Short: "Compose and immediately send an email (prefer draft)",
 	Long: `Compose and immediately send an email through Mail.
 
-Sending can't be undone. Prefer "amail draft", which opens the message for
-review instead. Agents must never run send; they use draft.`,
+Sending can't be undone, so send refuses to run without --confirm-send.
+Prefer "amail draft", which opens the message for review instead. Agents
+must never run send; they use draft.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if ok, _ := cmd.Flags().GetBool("confirm-send"); !ok {
+			return fail(cmd, "send", "invalidArgs", fmt.Errorf("send delivers the message immediately and can't be undone; add --confirm-send to send, or use \"amail draft\" to review it in Mail first"))
+		}
 		p := readComposeFlags(cmd)
 		if p.Subject == "" {
 			return fail(cmd, "send", "invalidArgs", fmt.Errorf("--subject is required"))
@@ -81,5 +85,6 @@ review instead. Agents must never run send; they use draft.`,
 func init() {
 	addComposeFlags(draftCmd)
 	addComposeFlags(sendCmd)
+	sendCmd.Flags().Bool("confirm-send", false, "required: confirm that the message should be sent immediately")
 	rootCmd.AddCommand(draftCmd, sendCmd)
 }

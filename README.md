@@ -99,10 +99,11 @@ into `amail messages delete -` after a `--dry-run`.
 
 ```sh
 amail draft --to a@example.com --subject "Hi" --body "..." [--cc] [--bcc] [--from] [--attachment PATH]
-amail send  --to a@example.com --subject "Hi" --body "..."   # sends immediately
+amail send  --to a@example.com --subject "Hi" --body "..." --confirm-send   # sends immediately
 ```
 
-`draft` opens a filled-in compose window and sends nothing. The Claude skill
+`draft` opens a filled-in compose window and sends nothing. `send` refuses
+to run without `--confirm-send`. The Claude skill
 only ever uses `draft`.
 
 ### Rules
